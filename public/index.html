@@ -81,6 +81,7 @@ footer.bot .links{display:flex;gap:20px}
     <h2 id="titulo">Que bom te ver de novo.</h2>
     <label class="fld"><span>E-mail</span><input type="email" name="email" autocomplete="email" placeholder="voce@suapagina.com"></label>
     <label class="fld"><span>Senha</span><input type="password" name="senha" autocomplete="current-password" placeholder="••••••••"></label>
+    <label class="fld" id="confirmWrap" style="display:none"><span>Repetir senha</span><input type="password" name="senha2" autocomplete="new-password" placeholder="••••••••"></label>
     <div class="row">
       <label><input type="checkbox" name="stay" checked>Continuar conectado</label>
       <a href="#" id="forgot">Esqueci minha senha</a>
@@ -104,6 +105,8 @@ footer.bot .links{display:flex;gap:20px}
   const btn = document.getElementById('btn');
   const sw = document.getElementById('switch');
   const swWrap = document.getElementById('switchWrap');
+  const confirmWrap = document.getElementById('confirmWrap');
+  const rowStay = document.querySelector('.row');
   let mode = 'login';
 
   function setMode(m) {
@@ -117,6 +120,8 @@ footer.bot .links{display:flex;gap:20px}
       btn.textContent = 'Criar conta →';
       swWrap.innerHTML = 'Já tem conta? <a id="switch">Entrar</a>';
     }
+    confirmWrap.style.display = m === 'signup' ? 'block' : 'none';
+    rowStay.style.display = m === 'signup' ? 'none' : 'flex';
     document.getElementById('switch').addEventListener('click', e => { e.preventDefault(); setMode(mode === 'login' ? 'signup' : 'login'); });
     note.textContent = ''; note.className = 'note';
   }
@@ -131,6 +136,10 @@ footer.bot .links{display:flex;gap:20px}
     const senha = f.senha.value;
     note.className = 'note';
     if (!email || !senha) { note.className = 'note err'; note.textContent = 'Preencha e-mail e senha.'; return; }
+    if (mode === 'signup') {
+      if (senha.length < 6) { note.className = 'note err'; note.textContent = 'A senha precisa ter ao menos 6 caracteres.'; return; }
+      if (senha !== f.senha2.value) { note.className = 'note err'; note.textContent = 'As senhas não são iguais.'; return; }
+    }
     btn.disabled = true;
     const antes = btn.textContent;
     btn.textContent = 'Aguarde…';

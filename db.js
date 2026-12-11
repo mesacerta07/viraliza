@@ -1,21 +1,44 @@
-const { Pool } = require('pg');
+const fs = require('fs');
+const path = require('path');
 
-const ssl = process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false;
+// Armazenamento simples de usuários em arquivo JSON (sem banco externo).
+const dir = process.env.DATA_DIR || path.join(__dirname, 'data');
+const file = path.join(dir, 'users.json');
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl,
-});
-
-async function init() {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS users (
-      id SERIAL PRIMARY KEY,
-      email TEXT UNIQUE NOT NULL,
-      senha_hash TEXT NOT NULL,
-      criado_em TIMESTAMPTZ NOT NULL DEFAULT now()
-    );
-  `);
+function load() {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return { users: [], nextId: 1 };
+  }
 }
 
-module.exports = { pool, init };
+function save(db) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(db, null, 2));
+}
+
+async function init() {
+  fs.mkdirSync(dir, { recursive: true });
+  if (!fs.existsSync(file)) save({ users: [], nextId: 1 });
+}
+
+function findUser(email) {
+  const db = load();
+  return db.users.find((u) => u.email === email) || null;
+}
+
+function createUser(email, senha_hash) {
+  const db = load();
+  if (db.users.find((u) => u.email === email)) {
+    const e = new Error('email ja existe');
+    e.code = 'DUP';
+    throw e;
+  }
+  const user = { id: db.nextId++, email, senha_hash, criado_em: new Date().toISOString() };
+  db.users.push(user);
+  save(db);
+  return user;
+}
+
+module.exports = { init, findUser, createUser };
