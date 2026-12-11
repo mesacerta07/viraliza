@@ -3,7 +3,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const cookieParser = require('cookie-parser');
-const { init, findUser, createUser } = require('./db');
+const { init, findUser, createUser, listForUser, createForUser, removeForUser } = require('./db');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -76,6 +76,49 @@ app.post('/api/logout', (req, res) => {
 
 app.get('/api/me', auth, (req, res) => {
   res.json({ email: req.user.email });
+});
+
+const collections = new Set(['content', 'templates', 'schedules']);
+
+app.get('/api/:collection', auth, (req, res, next) => {
+  if (!collections.has(req.params.collection)) return next();
+  res.json(listForUser(req.params.collection, req.user.id));
+});
+
+app.post('/api/:collection', auth, (req, res, next) => {
+  const { collection } = req.params;
+  if (!collections.has(collection)) return next();
+  const body = req.body || {};
+  if (collection === 'content') {
+    if (!body.titulo || !body.url) return res.status(400).json({ msg: 'Informe título e URL do conteúdo.' });
+    return res.status(201).json(createForUser(collection, req.user.id, {
+      titulo: String(body.titulo).slice(0, 120), url: String(body.url).slice(0, 1000),
+      tipo: String(body.tipo || 'video').slice(0, 30), status: 'pronto',
+    }));
+  }
+  if (collection === 'templates') {
+    if (!body.nome) return res.status(400).json({ msg: 'Informe o nome do template.' });
+    return res.status(201).json(createForUser(collection, req.user.id, {
+      nome: String(body.nome).slice(0, 80), arroba: String(body.arroba || '').slice(0, 80),
+      headline: String(body.headline || '').slice(0, 180),
+    }));
+  }
+  if (!body.content_id || !body.publicar_em)
+    return res.status(400).json({ msg: 'Escolha o conteúdo e a data de publicação.' });
+  const date = new Date(body.publicar_em);
+  if (Number.isNaN(date.getTime())) return res.status(400).json({ msg: 'Data inválida.' });
+  const content = listForUser('content', req.user.id).find((item) => item.id === Number(body.content_id));
+  if (!content) return res.status(404).json({ msg: 'Conteúdo não encontrado.' });
+  return res.status(201).json(createForUser(collection, req.user.id, {
+    content_id: content.id, titulo: content.titulo, publicar_em: date.toISOString(),
+    rede: String(body.rede || 'rascunho').slice(0, 30), status: 'agendado',
+  }));
+});
+
+app.delete('/api/:collection/:id', auth, (req, res, next) => {
+  if (!collections.has(req.params.collection)) return next();
+  const ok = removeForUser(req.params.collection, req.user.id, Number(req.params.id));
+  res.status(ok ? 200 : 404).json(ok ? { ok: true } : { msg: 'Item não encontrado.' });
 });
 
 app.get('/healthz', (req, res) => res.json({ ok: true }));

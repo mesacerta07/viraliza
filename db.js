@@ -7,10 +7,21 @@ const file = path.join(dir, 'users.json');
 
 function load() {
   try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
+    const db = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return {
+      users: db.users || [],
+      content: db.content || [],
+      templates: db.templates || [],
+      schedules: db.schedules || [],
+      nextId: db.nextId || 1,
+    };
   } catch {
-    return { users: [], nextId: 1 };
+    return emptyDb();
   }
+}
+
+function emptyDb() {
+  return { users: [], content: [], templates: [], schedules: [], nextId: 1 };
 }
 
 function save(db) {
@@ -20,7 +31,7 @@ function save(db) {
 
 async function init() {
   fs.mkdirSync(dir, { recursive: true });
-  if (!fs.existsSync(file)) save({ users: [], nextId: 1 });
+  if (!fs.existsSync(file)) save(emptyDb());
 }
 
 function findUser(email) {
@@ -41,4 +52,30 @@ function createUser(email, senha_hash) {
   return user;
 }
 
-module.exports = { init, findUser, createUser };
+function listForUser(collection, userId) {
+  return load()[collection].filter((item) => item.user_id === userId);
+}
+
+function createForUser(collection, userId, data) {
+  const db = load();
+  const item = {
+    id: db.nextId++,
+    user_id: userId,
+    ...data,
+    criado_em: new Date().toISOString(),
+  };
+  db[collection].push(item);
+  save(db);
+  return item;
+}
+
+function removeForUser(collection, userId, id) {
+  const db = load();
+  const index = db[collection].findIndex((item) => item.id === id && item.user_id === userId);
+  if (index < 0) return false;
+  db[collection].splice(index, 1);
+  save(db);
+  return true;
+}
+
+module.exports = { init, findUser, createUser, listForUser, createForUser, removeForUser };
