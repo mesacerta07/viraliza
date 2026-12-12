@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Viraliza Studio</title><link rel="stylesheet" href="/dashboard.css"></head>
+<title>Viraliza Studio</title><link rel="stylesheet" href="/dashboard.css"><style>.primary:disabled{opacity:.55;cursor:wait}.result-head{display:flex;align-items:center;justify-content:space-between;margin:22px 0 12px}.result-head .primary{padding:10px 16px}.result-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.result{display:grid;grid-template-columns:22px 70px 1fr;align-items:center;gap:10px;background:#12151a;border:1px solid #343a43;border-radius:12px;padding:10px;min-width:0}.result input{width:18px;margin:0}.result img,.result .thumb{width:70px;height:70px;object-fit:cover;border-radius:8px;background:#242a31;display:grid;place-items:center;color:var(--lime)}.result span{min-width:0}.result b,.result small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.result small{color:var(--mut);font-weight:400}.search-error{padding:18px;border:1px solid #63363a;background:#2b1b1e;color:#ffb4b8;border-radius:10px}@media(max-width:700px){.result-grid{grid-template-columns:1fr}}</style></head>
 <body>
 <aside class="sidebar">
   <div class="brand"><i>●</i> VIRALIZA <small>STUDIO</small></div>
@@ -32,7 +32,7 @@
         <button class="network disabled" disabled><i class="youtube">▶</i><b>YouTube</b><small>Em manutenção</small></button>
         <button class="network" data-network="facebook"><i class="facebook">f</i><b>Facebook</b><small>Reels por link</small><span>✓</span></button>
       </div>
-      <div id="profileMode" class="mode active"><div class="fields"><label>Perfil público<input id="profileInput" placeholder="@perfil ou link do perfil"></label><label>Últimos posts<input type="number" value="20" min="1" max="200"></label><button class="primary" id="profileSearch">Buscar →</button></div><p class="help">Use um perfil público. A busca por perfil será ativada quando o conector da rede estiver configurado.</p></div>
+      <div id="profileMode" class="mode active"><div class="fields"><label>Perfil público<input id="profileInput" placeholder="@perfil ou link do perfil"></label><label>Últimos posts<input id="profileLimit" type="number" value="20" min="1" max="50"></label><button class="primary" id="profileSearch">Buscar →</button></div><p class="help" id="profileHelp">Pesquise perfis públicos do Instagram ou TikTok.</p><div id="profileResults"></div></div>
       <div id="linksMode" class="mode"><label>Links dos vídeos<textarea id="bulkLinks" rows="5" placeholder="Cole um link de vídeo por linha"></textarea></label><p class="help">Links públicos de Instagram, TikTok e Facebook. Um link por linha.</p><button class="primary" id="importLinks">Importar links →</button></div>
     </div>
     <div class="card cloud"><div><div class="crumb">SUA BIBLIOTECA</div><h2>Acompanhe as importações</h2><p>Quando os vídeos chegarem, continue no editor.</p></div><button class="refresh" id="clearQueue">Limpar concluídos</button></div>

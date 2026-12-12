@@ -162,6 +162,52 @@ app.delete('/api/:collection/:id', auth, async (req, res, next) => {
 
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 
+function profileUrl(network, value) {
+  const raw = String(value || '').trim();
+  let username = raw.replace(/^@/, '').replace(/\/$/, '');
+  try {
+    const parsed = new URL(raw);
+    username = parsed.pathname.split('/').filter(Boolean)[0] || '';
+    if (network === 'tiktok') username = username.replace(/^@/, '');
+  } catch {}
+  if (!/^[a-zA-Z0-9._-]{2,64}$/.test(username)) throw new Error('Digite um perfil público válido.');
+  if (network === 'instagram') return { username, url: `https://www.instagram.com/${username}/` };
+  if (network === 'tiktok') return { username, url: `https://www.tiktok.com/@${username}` };
+  throw new Error('A busca por perfil está disponível para Instagram e TikTok.');
+}
+
+app.get('/api/profile-search', auth, async (req, res) => {
+  try {
+    const network = String(req.query.network || '').toLowerCase();
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
+    const profile = profileUrl(network, req.query.profile);
+    if (!fs.existsSync(YT_DLP_PATH)) throw new Error('O conector de pesquisa ainda não está disponível no servidor.');
+    const { stdout } = await runFile(YT_DLP_PATH, [
+      '--flat-playlist', '--no-warnings', '--no-progress', '--playlist-end', String(limit),
+      '--dump-single-json', profile.url,
+    ], { timeout: 90000, maxBuffer: 8 * 1024 * 1024 });
+    const data = JSON.parse(stdout);
+    const entries = Array.isArray(data.entries) ? data.entries : [];
+    const videos = entries.map((entry, index) => {
+      let url = entry.webpage_url || entry.original_url || entry.url || '';
+      if (!/^https?:\/\//i.test(url) && entry.id) {
+        url = network === 'instagram'
+          ? `https://www.instagram.com/reel/${entry.id}/`
+          : `https://www.tiktok.com/@${profile.username}/video/${entry.id}`;
+      }
+      return { id: String(entry.id || index + 1), title: String(entry.title || entry.description || `Vídeo ${index + 1}`).slice(0, 140), url, thumbnail: /^https?:\/\//i.test(entry.thumbnail || '') ? entry.thumbnail : '' };
+    }).filter(video => /^https?:\/\//i.test(video.url));
+    if (!videos.length) throw new Error('Nenhum vídeo público foi encontrado nesse perfil.');
+    res.json({ profile: profile.username, network, videos });
+  } catch (error) {
+    const detail = `${error.stderr || ''} ${error.message || ''}`;
+    const message = /login|cookie|private|restricted|challenge/i.test(detail)
+      ? 'A rede social bloqueou a consulta desse perfil. Tente um perfil público ou use Colar links.'
+      : (error.message || 'Não foi possível pesquisar esse perfil.');
+    res.status(400).json({ msg: message });
+  }
+});
+
 function privateAddress(ip) {
   if (net.isIPv4(ip)) {
     const p = ip.split('.').map(Number);
