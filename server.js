@@ -3,12 +3,31 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const cookieParser = require('cookie-parser');
-const { init, findUser, createUser, listForUser, createForUser, removeForUser } = require('./db');
+const crypto = require('crypto');
+const { init, findUser, createUser, verifyUser, listForUser, createForUser, removeForUser } = require('./db');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET || 'troque-este-segredo-em-producao';
 const COOKIE = 'viraliza_token';
+const APP_URL = process.env.APP_URL || 'https://viraliza-fdm5.onrender.com';
+
+async function sendConfirmation(email, token) {
+  if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM)
+    throw Object.assign(new Error('O envio de e-mail ainda não foi conectado pelo administrador.'), { code: 'EMAIL_NOT_CONFIGURED' });
+  const link = `${APP_URL}/api/confirm?token=${encodeURIComponent(token)}`;
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: process.env.EMAIL_FROM,
+      to: [email],
+      subject: 'Confirme sua conta no Viraliza Studio',
+      html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto"><h1>Confirme sua conta</h1><p>Você está a um passo de acessar o Viraliza Studio.</p><p><a href="${link}" style="display:inline-block;background:#bdf63d;color:#101500;padding:14px 20px;border-radius:9px;text-decoration:none;font-weight:bold">Confirmar meu e-mail</a></p><p>Se você não criou esta conta, ignore esta mensagem.</p></div>`,
+    }),
+  });
+  if (!response.ok) throw new Error('O serviço de e-mail recusou o envio.');
+}
 
 app.use(express.json());
 app.use(cookieParser());
@@ -42,10 +61,13 @@ app.post('/api/signup', async (req, res) => {
   if (typeof senha !== 'string' || senha.length < 6)
     return res.status(400).json({ erro: 'senha_curta', msg: 'A senha precisa ter ao menos 6 caracteres.' });
   try {
+    if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM)
+      return res.status(503).json({ erro: 'email_nao_configurado', msg: 'A confirmação por e-mail ainda está sendo conectada. Tente novamente em breve.' });
     const hash = await bcrypt.hash(senha, 10);
-    const user = await createUser(email.toLowerCase().trim(), hash);
-    setToken(res, user);
-    res.json({ ok: true, email: user.email });
+    const token = crypto.randomBytes(32).toString('hex');
+    const user = await createUser(email.toLowerCase().trim(), hash, token);
+    await sendConfirmation(user.email, token);
+    res.json({ ok: true, confirmationRequired: true, email: user.email });
   } catch (e) {
     if (e.code === 'DUP') return res.status(409).json({ erro: 'email_existe', msg: 'Esse e-mail já tem conta.' });
     console.error(e);
@@ -61,6 +83,8 @@ app.post('/api/login', async (req, res) => {
     const user = await findUser(email.toLowerCase().trim());
     if (!user || !(await bcrypt.compare(senha, user.senha_hash)))
       return res.status(401).json({ erro: 'credenciais', msg: 'E-mail ou senha incorretos.' });
+    if (user.email_verified === false)
+      return res.status(403).json({ erro: 'email_nao_confirmado', msg: 'Confirme seu e-mail antes de entrar.' });
     setToken(res, user);
     res.json({ ok: true, email: user.email });
   } catch (e) {
@@ -76,6 +100,13 @@ app.post('/api/logout', (req, res) => {
 
 app.get('/api/me', auth, (req, res) => {
   res.json({ email: req.user.email });
+});
+
+app.get('/api/confirm', async (req, res) => {
+  const token = String(req.query.token || '');
+  if (!/^[a-f0-9]{64}$/.test(token)) return res.redirect('/?confirmation=invalid');
+  const user = await verifyUser(token);
+  res.redirect(user ? '/?confirmation=success' : '/?confirmation=invalid');
 });
 
 const collections = new Set(['content', 'templates', 'schedules']);

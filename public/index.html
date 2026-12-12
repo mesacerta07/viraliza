@@ -37,6 +37,7 @@ label.fld{display:block;margin:0 0 16px}
 label.fld span{display:block;font-size:13px;color:var(--mut);margin:0 0 7px;font-weight:500}
 .fld input{width:100%;height:48px;background:#0d0d0f;border:1px solid var(--line);border-radius:11px;color:var(--ink);padding:0 14px;font:16px Inter,sans-serif}
 .fld input:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 3px rgba(195,245,60,.28)}
+.passbox{position:relative}.passbox input{padding-right:50px}.eye{position:absolute;right:7px;top:5px;width:38px;height:38px;border:0;border-radius:8px;background:transparent;color:var(--mut);font-size:19px;cursor:pointer}.eye:hover{background:#202025;color:var(--ink)}
 .row{display:flex;align-items:center;justify-content:space-between;margin:4px 0 22px;font-size:14px}
 .row label{display:flex;align-items:center;gap:8px;color:var(--mut);cursor:pointer}
 .row input{accent-color:var(--acc);width:16px;height:16px}
@@ -80,8 +81,8 @@ footer.bot .links{display:flex;gap:20px}
     <p class="tag"><b>VIRALIZA STUDIO</b> — direto no navegador</p>
     <h2 id="titulo">Que bom te ver de novo.</h2>
     <label class="fld"><span>E-mail</span><input type="email" name="email" autocomplete="email" placeholder="voce@suapagina.com"></label>
-    <label class="fld"><span>Senha</span><input type="password" name="senha" autocomplete="current-password" placeholder="••••••••"></label>
-    <label class="fld" id="confirmWrap" style="display:none"><span>Repetir senha</span><input type="password" name="senha2" autocomplete="new-password" placeholder="••••••••"></label>
+    <label class="fld"><span>Senha</span><div class="passbox"><input type="password" name="senha" autocomplete="current-password" placeholder="••••••••"><button class="eye" type="button" aria-label="Mostrar senha" title="Mostrar senha">◉</button></div></label>
+    <label class="fld" id="confirmWrap" style="display:none"><span>Repetir senha</span><div class="passbox"><input type="password" name="senha2" autocomplete="new-password" placeholder="••••••••"><button class="eye" type="button" aria-label="Mostrar senha" title="Mostrar senha">◉</button></div></label>
     <div class="row">
       <label><input type="checkbox" name="stay" checked>Continuar conectado</label>
       <a href="#" id="forgot">Esqueci minha senha</a>
@@ -108,6 +109,19 @@ footer.bot .links{display:flex;gap:20px}
   const confirmWrap = document.getElementById('confirmWrap');
   const rowStay = document.querySelector('.row');
   let mode = 'login';
+
+  document.querySelectorAll('.eye').forEach(eye => eye.addEventListener('click', () => {
+    const input = eye.parentElement.querySelector('input');
+    const showing = input.type === 'text';
+    input.type = showing ? 'password' : 'text';
+    eye.setAttribute('aria-label', showing ? 'Mostrar senha' : 'Ocultar senha');
+    eye.title = showing ? 'Mostrar senha' : 'Ocultar senha';
+    eye.textContent = showing ? '◉' : '⊘';
+  }));
+
+  const confirmation = new URLSearchParams(location.search).get('confirmation');
+  if (confirmation === 'success') { note.textContent = 'E-mail confirmado. Agora você já pode entrar.'; history.replaceState({}, '', '/'); }
+  if (confirmation === 'invalid') { note.className = 'note err'; note.textContent = 'Esse link de confirmação é inválido ou já foi usado.'; history.replaceState({}, '', '/'); }
 
   function setMode(m) {
     mode = m;
@@ -150,6 +164,14 @@ footer.bot .links{display:flex;gap:20px}
         body: JSON.stringify({ email, senha })
       });
       const data = await r.json().catch(() => ({}));
+      if (r.ok && mode === 'signup') {
+        f.reset();
+        setMode('login');
+        note.textContent = 'Conta criada. Enviamos um link de confirmação para o seu e-mail.';
+        btn.disabled = false;
+        btn.textContent = 'Entrar no Studio →';
+        return;
+      }
       if (r.ok) { location.href = '/dashboard.html'; return; }
       note.className = 'note err';
       note.textContent = data.msg || 'Não foi possível entrar. Confira os dados.';

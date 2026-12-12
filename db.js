@@ -48,6 +48,8 @@ async function init() {
     );
     CREATE INDEX IF NOT EXISTS studio_items_user_collection_idx
       ON studio_items(user_id, collection, criado_em DESC);
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS confirmation_token TEXT;
   `);
 }
 
@@ -56,11 +58,11 @@ async function findUser(email) {
   return load().users.find((user) => user.email === email) || null;
 }
 
-async function createUser(email, senha_hash) {
+async function createUser(email, senha_hash, confirmation_token = null) {
   if (pool) {
     try {
       return (await pool.query(
-        'INSERT INTO users(email, senha_hash) VALUES($1,$2) RETURNING *', [email, senha_hash]
+        'INSERT INTO users(email, senha_hash, email_verified, confirmation_token) VALUES($1,$2,FALSE,$3) RETURNING *', [email, senha_hash, confirmation_token]
       )).rows[0];
     } catch (error) {
       if (error.code === '23505') error.code = 'DUP';
@@ -73,8 +75,24 @@ async function createUser(email, senha_hash) {
     error.code = 'DUP';
     throw error;
   }
-  const user = { id: db.nextId++, email, senha_hash, criado_em: new Date().toISOString() };
+  const user = { id: db.nextId++, email, senha_hash, email_verified: false, confirmation_token, criado_em: new Date().toISOString() };
   db.users.push(user);
+  save(db);
+  return user;
+}
+
+async function verifyUser(token) {
+  if (pool) {
+    const result = await pool.query(
+      'UPDATE users SET email_verified = TRUE, confirmation_token = NULL WHERE confirmation_token = $1 RETURNING *', [token]
+    );
+    return result.rows[0] || null;
+  }
+  const db = load();
+  const user = db.users.find((item) => item.confirmation_token === token);
+  if (!user) return null;
+  user.email_verified = true;
+  user.confirmation_token = null;
   save(db);
   return user;
 }
@@ -122,4 +140,4 @@ async function removeForUser(collection, userId, id) {
   return true;
 }
 
-module.exports = { init, findUser, createUser, listForUser, createForUser, removeForUser };
+module.exports = { init, findUser, createUser, verifyUser, listForUser, createForUser, removeForUser };
