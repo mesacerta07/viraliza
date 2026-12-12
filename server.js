@@ -183,7 +183,7 @@ app.get('/api/profile-search', auth, async (req, res) => {
     const profile = profileUrl(network, req.query.profile);
     if (!fs.existsSync(YT_DLP_PATH)) throw new Error('O conector de pesquisa ainda não está disponível no servidor.');
     const { stdout } = await runFile(YT_DLP_PATH, [
-      '--flat-playlist', '--no-warnings', '--no-progress', '--playlist-end', String(limit),
+      '--skip-download', '--no-warnings', '--no-progress', '--playlist-end', String(limit),
       '--dump-single-json', profile.url,
     ], { timeout: 90000, maxBuffer: 8 * 1024 * 1024 });
     const data = JSON.parse(stdout);
@@ -195,7 +195,8 @@ app.get('/api/profile-search', auth, async (req, res) => {
           ? `https://www.instagram.com/reel/${entry.id}/`
           : `https://www.tiktok.com/@${profile.username}/video/${entry.id}`;
       }
-      return { id: String(entry.id || index + 1), title: String(entry.title || entry.description || `Vídeo ${index + 1}`).slice(0, 140), url, thumbnail: /^https?:\/\//i.test(entry.thumbnail || '') ? entry.thumbnail : '' };
+      const thumbnail = entry.thumbnail || (Array.isArray(entry.thumbnails) ? entry.thumbnails.map(item => item.url).filter(Boolean).pop() : '');
+      return { id: String(entry.id || index + 1), title: String(entry.title || entry.description || `Vídeo ${index + 1}`).slice(0, 140), url, thumbnail: /^https?:\/\//i.test(thumbnail || '') ? thumbnail : '' };
     }).filter(video => /^https?:\/\//i.test(video.url));
     if (!videos.length) throw new Error('Nenhum vídeo público foi encontrado nesse perfil.');
     res.json({ profile: profile.username, network, videos });
