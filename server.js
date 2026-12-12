@@ -4,6 +4,8 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const cookieParser = require('cookie-parser');
 const crypto = require('crypto');
+const dns = require('dns').promises;
+const net = require('net');
 const { init, findUser, createUser, verifyUser, listForUser, createForUser, removeForUser } = require('./db');
 
 const app = express();
@@ -153,6 +155,60 @@ app.delete('/api/:collection/:id', auth, async (req, res, next) => {
 });
 
 app.get('/healthz', (req, res) => res.json({ ok: true }));
+
+function privateAddress(ip) {
+  if (net.isIPv4(ip)) {
+    const p = ip.split('.').map(Number);
+    return p[0] === 10 || p[0] === 127 || p[0] === 0 ||
+      (p[0] === 169 && p[1] === 254) || (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
+      (p[0] === 192 && p[1] === 168);
+  }
+  return ip === '::1' || ip.startsWith('fc') || ip.startsWith('fd') || ip.startsWith('fe80:');
+}
+
+async function checkedUrl(value) {
+  let url;
+  try { url = new URL(value); } catch { throw new Error('URL inválida.'); }
+  if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Use um link HTTP ou HTTPS.');
+  const addresses = await dns.lookup(url.hostname, { all: true });
+  if (!addresses.length || addresses.some(x => privateAddress(x.address))) throw new Error('Endereço não permitido.');
+  return url;
+}
+
+app.get('/api/download', auth, async (req, res) => {
+  try {
+    let url = await checkedUrl(String(req.query.url || ''));
+    let remote;
+    for (let i = 0; i < 4; i++) {
+      remote = await fetch(url, { redirect: 'manual', headers: { 'User-Agent': 'Viraliza-Studio/1.0' } });
+      if (![301, 302, 303, 307, 308].includes(remote.status)) break;
+      const location = remote.headers.get('location');
+      if (!location) throw new Error('Redirecionamento inválido.');
+      url = await checkedUrl(new URL(location, url).href);
+    }
+    if (!remote?.ok) throw new Error(`O arquivo respondeu com erro ${remote?.status || ''}.`);
+    const type = (remote.headers.get('content-type') || '').split(';')[0].toLowerCase();
+    if (!type.startsWith('video/') && type !== 'application/octet-stream')
+      throw new Error('Esse endereço não é um link direto de arquivo de vídeo.');
+    const declared = Number(remote.headers.get('content-length') || 0);
+    if (declared > 250 * 1024 * 1024) throw new Error('O limite é 250 MB por vídeo.');
+    const extension = ({ 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov' })[type] || 'mp4';
+    res.set({ 'Content-Type': type, 'Content-Disposition': `attachment; filename="viraliza-${Date.now()}.${extension}"`, 'X-Content-Type-Options': 'nosniff' });
+    const reader = remote.body.getReader();
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > 250 * 1024 * 1024) throw new Error('O limite é 250 MB por vídeo.');
+      if (!res.write(Buffer.from(value))) await new Promise(resolve => res.once('drain', resolve));
+    }
+    res.end();
+  } catch (error) {
+    if (!res.headersSent) res.status(400).json({ msg: error.message || 'Não foi possível baixar.' });
+    else res.destroy(error);
+  }
+});
 
 app.use(express.static(path.join(__dirname, 'public')));
 
