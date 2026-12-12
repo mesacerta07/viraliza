@@ -4,7 +4,8 @@
   "description": "VIRALIZA Studio - app real com contas e login",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "postinstall": "node scripts/install-ytdlp.js"
   },
   "engines": {
     "node": ">=18"

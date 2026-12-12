@@ -6,6 +6,9 @@ const cookieParser = require('cookie-parser');
 const crypto = require('crypto');
 const dns = require('dns').promises;
 const net = require('net');
+const fs = require('fs');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
 const { init, findUser, createUser, verifyUser, listForUser, createForUser, removeForUser } = require('./db');
 
 const app = express();
@@ -13,6 +16,9 @@ const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET || 'troque-este-segredo-em-producao';
 const COOKIE = 'viraliza_token';
 const APP_URL = process.env.APP_URL || 'https://viraliza-fdm5.onrender.com';
+const runFile = promisify(execFile);
+const YT_DLP_PATH = process.env.YT_DLP_PATH || path.join(__dirname, 'vendor', 'yt-dlp');
+const extractorHosts = /(^|\.)(instagram\.com|tiktok\.com|youtube\.com|youtu\.be|facebook\.com|fb\.watch)$/i;
 
 async function sendConfirmation(email, token) {
   if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM)
@@ -175,9 +181,38 @@ async function checkedUrl(value) {
   return url;
 }
 
+async function resolveMediaUrl(pageUrl) {
+  if (!extractorHosts.test(pageUrl.hostname)) return pageUrl;
+  if (!fs.existsSync(YT_DLP_PATH)) throw new Error('O extrator de vídeos ainda não está disponível no servidor.');
+  try {
+    const { stdout } = await runFile(YT_DLP_PATH, [
+      '--no-playlist', '--no-warnings', '--no-progress',
+      '-f', 'best[ext=mp4][acodec!=none]/best[acodec!=none]/best',
+      '--get-url', pageUrl.href,
+    ], { timeout: 90000, maxBuffer: 1024 * 1024 });
+    const directUrl = stdout.split(/\r?\n/).map(line => line.trim()).find(Boolean);
+    if (!directUrl) throw new Error('Nenhum vídeo público foi encontrado nesse link.');
+    return checkedUrl(directUrl);
+  } catch (error) {
+    const detail = `${error.stderr || ''} ${error.message || ''}`;
+    if (/login|cookie|private|not available|restricted/i.test(detail))
+      throw new Error('A rede social restringiu esse vídeo. Use um vídeo público que não exija login.');
+    throw new Error('Não foi possível extrair esse vídeo público. Confira o link e tente novamente.');
+  }
+}
+
+function downloadError(res, message) {
+  const safe = String(message || 'Não foi possível baixar.').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+  if ((res.req.headers.accept || '').includes('text/html')) {
+    return res.status(400).send(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Viraliza</title><style>body{margin:0;background:#08090b;color:#f5f5f5;font:18px Arial;display:grid;place-items:center;min-height:100vh}.box{max-width:620px;margin:24px;padding:32px;border:1px solid #2c3038;border-radius:18px;background:#121419}h1{margin-top:0}p{color:#b8bfca;line-height:1.5}a{display:inline-block;margin-top:12px;padding:14px 22px;border-radius:10px;background:#b9ff32;color:#071000;text-decoration:none;font-weight:700}</style><div class="box"><h1>Não foi possível baixar</h1><p>${safe}</p><a href="/dashboard.html">Voltar ao Viraliza</a></div></html>`);
+  }
+  return res.status(400).json({ msg: message || 'Não foi possível baixar.' });
+}
+
 app.get('/api/download', auth, async (req, res) => {
   try {
     let url = await checkedUrl(String(req.query.url || ''));
+    url = await resolveMediaUrl(url);
     let remote;
     for (let i = 0; i < 4; i++) {
       remote = await fetch(url, { redirect: 'manual', headers: { 'User-Agent': 'Viraliza-Studio/1.0' } });
@@ -205,7 +240,7 @@ app.get('/api/download', auth, async (req, res) => {
     }
     res.end();
   } catch (error) {
-    if (!res.headersSent) res.status(400).json({ msg: error.message || 'Não foi possível baixar.' });
+    if (!res.headersSent) downloadError(res, error.message);
     else res.destroy(error);
   }
 });
