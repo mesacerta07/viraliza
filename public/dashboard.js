@@ -4,13 +4,35 @@ async function me(){const r=await fetch('/api/me');if(!r.ok){location.href='/';r
 function showPage(id){$$('.nav,.page').forEach(x=>x.classList.remove('active'));$(`.nav[data-page="${id}"]`)?.classList.add('active');$(`#${id}`)?.classList.add('active');$('.sidebar').classList.remove('open')}
 $$('.nav').forEach(x=>x.onclick=()=>showPage(x.dataset.page));
 $$('.tab').forEach(x=>x.onclick=()=>{$$('.tab,.mode').forEach(y=>y.classList.remove('active'));x.classList.add('active');$(`#${x.dataset.mode}Mode`).classList.add('active')});
-$$('.network:not(.disabled)').forEach(x=>x.onclick=()=>{$$('.network').forEach(y=>y.classList.remove('active'));x.classList.add('active')});
-function renderQueue(){const box=$('#queue');if(!queue.length){box.className='queue-empty';box.innerHTML='<div class="down">↓</div><h3>Seu próximo conteúdo começa aqui.</h3><p>Busque um perfil ou cole seus links para iniciar.</p>';return}box.className='queue-list';box.innerHTML=queue.map((x,i)=>`<div class="queue-item ${x.state==='error'?'error':''}"><div class="status">${x.state==='loading'?'…':x.state==='error'?'!':'✓'}</div><div><b>Vídeo ${i+1}</b><small>${x.url}</small><small>${x.message||'Preparando download…'}</small></div>${x.state==='done'?'<span>Concluído</span>':''}</div>`).join('')}
-function startDownload(item){return new Promise(resolve=>{const frame=document.createElement('iframe');frame.hidden=true;frame.src='/api/download?url='+encodeURIComponent(item.url);document.body.appendChild(frame);item.state='loading';item.message='Extraindo o vídeo público…';renderQueue();const timer=setTimeout(()=>{item.state='error';item.message='A rede social não liberou o arquivo. Tente outro link público.';renderQueue();frame.remove();resolve()},45000);frame.onload=()=>{try{const text=frame.contentDocument?.body?.innerText||'';if(text){clearTimeout(timer);item.state='error';item.message=text.includes('{')?'Não foi possível importar esse link.':text.slice(0,180);renderQueue();frame.remove();resolve()}}catch{} };setTimeout(()=>{if(item.state==='loading'){clearTimeout(timer);item.state='done';item.message='Download enviado ao navegador.';renderQueue();resolve()}},9000)})}
+$$('.network:not(.disabled)').forEach(x=>x.onclick=()=>{$$('.network').forEach(y=>y.classList.remove('active'));x.classList.add('active');if(x.dataset.network==='facebook')$('.tab[data-mode="links"]').click()});
+function renderQueue(){const box=$('#queue');if(!queue.length){box.className='queue-empty';box.innerHTML='<div class="down">↓</div><h3>Seu próximo conteúdo começa aqui.</h3><p>Busque um perfil ou cole seus links para iniciar.</p>';return}box.className='queue-list';box.innerHTML=queue.map((x,i)=>`<div class="queue-item ${x.state==='error'?'error':''}"><div class="status">${x.state==='loading'?'…':x.state==='error'?'!':'✓'}</div><div><b>Vídeo ${i+1}</b><small>${escapeHtml(x.url)}</small><small>${escapeHtml(x.message)||'Preparando download…'}</small></div>${x.state==='done'?'<span>Concluído</span>':''}</div>`).join('')}
+async function startDownload(item) {
+  if (item.state !== 'waiting') return;
+  item.state = 'loading';
+  item.message = 'Recebendo vídeo…';
+  renderQueue();
+  try {
+    const response = await fetch('/api/download?url=' + encodeURIComponent(item.url));
+    if (!response.ok) throw new Error((await response.json()).msg || 'Falha ao baixar o vídeo.');
+    const blob = await response.blob();
+    if (!blob.size) throw new Error('O arquivo recebido está vazio.');
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = response.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1] || 'viraliza.mp4';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    item.state = 'done';
+    item.message = 'Arquivo enviado ao navegador.';
+  } catch (error) {
+    item.state = 'error';
+    item.message = error.message;
+  }
+  renderQueue();
+}
 $('#importLinks').onclick=async()=>{const links=$('#bulkLinks').value.split(/\n+/).map(x=>x.trim()).filter(Boolean);if(!links.length){alert('Cole pelo menos um link.');return}const valid=links.filter(x=>{try{return ['http:','https:'].includes(new URL(x).protocol)}catch{return false}});queue.push(...valid.map(url=>({url,state:'waiting'})));renderQueue();for(const item of queue.filter(x=>x.state==='waiting'))await startDownload(item)};
 function escapeHtml(value){return String(value||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 $('#profileSearch').onclick=async()=>{const button=$('#profileSearch'),help=$('#profileHelp'),results=$('#profileResults');const profile=$('#profileInput').value.trim(),network=$('.network.active')?.dataset.network,limit=$('#profileLimit').value;if(!profile){help.textContent='Digite o nome ou o link de um perfil.';return}button.disabled=true;button.textContent='Buscando...';help.textContent='Carregando vídeos e capas do perfil...';results.innerHTML='';try{const r=await fetch(`/api/profile-search?network=${encodeURIComponent(network||'')}&profile=${encodeURIComponent(profile)}&limit=${encodeURIComponent(limit)}`);const data=await r.json();if(!r.ok)throw new Error(data.msg||'Não foi possível pesquisar.');results.innerHTML=`<div class="result-head"><div><h2>Escolha o que você quer baixar</h2><span>${data.videos.length} vídeos encontrados</span></div><button class="refresh" id="toggleProfile">Desmarcar todos</button></div><div class="result-grid video-covers">${data.videos.map((video,i)=>`<label class="result"><input type="checkbox" checked data-url="${escapeHtml(video.url)}">${video.thumbnail?`<img src="${escapeHtml(video.thumbnail)}" alt="Capa do vídeo" loading="lazy">`:'<div class="thumb">▶</div>'}<span><b>${escapeHtml(video.title||`Vídeo ${i+1}`)}</b></span></label>`).join('')}</div><div class="selection-bar"><div><b id="selectedCount">${data.videos.length} selecionado(s)</b><small>Prontos para baixar ou importar.</small></div><button class="primary" id="importProfile">Fazer download</button></div>`;help.textContent=`Perfil @${data.profile}`;const checks=()=>$$('#profileResults input[type="checkbox"]');const update=()=>{$('#selectedCount').textContent=`${checks().filter(x=>x.checked).length} selecionado(s)`};checks().forEach(x=>x.onchange=update);$('#toggleProfile').onclick=()=>{const mark=checks().some(x=>!x.checked);checks().forEach(x=>x.checked=mark);$('#toggleProfile').textContent=mark?'Desmarcar todos':'Marcar todos';update()};$('#importProfile').onclick=async()=>{const links=checks().filter(x=>x.checked).map(x=>x.dataset.url);if(!links.length){help.textContent='Selecione pelo menos um vídeo.';return}queue.push(...links.map(url=>({url,state:'waiting'})));renderQueue();for(const item of queue.filter(x=>x.state==='waiting'))await startDownload(item)}}catch(e){help.textContent=e.message;results.innerHTML='<div class="search-error">Não foi possível carregar os posts desse perfil.</div>'}finally{button.disabled=false;button.textContent='Buscar →'}};
-$('#clearQueue').onclick=()=>{for(let i=queue.length-1;i>=0;i--)if(queue[i].state!=='loading')queue.splice(i,1);renderQueue()};
+$('#clearQueue').onclick=()=>{for(let i=queue.length-1;i>=0;i--)if(queue[i].state==='done')queue.splice(i,1);renderQueue()};
 $('#menu').onclick=()=>$('.sidebar').classList.toggle('open');$('#sair').onclick=async()=>{await fetch('/api/logout',{method:'POST'});location.href='/'};me();
 
 let library=[];
