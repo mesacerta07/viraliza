@@ -17,7 +17,7 @@ const JWT_SECRET = process.env.JWT_SECRET || 'troque-este-segredo-em-producao';
 const COOKIE = 'viraliza_token';
 const APP_URL = process.env.APP_URL || 'https://viraliza-fdm5.onrender.com';
 const runFile = promisify(execFile);
-const YT_DLP_PATH = process.env.YT_DLP_PATH || path.join(__dirname, 'vendor', 'yt-dlp');
+const YT_DLP_PATH = process.env.YT_DLP_PATH || path.join(__dirname, 'vendor', process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp');
 const extractorHosts = /(^|\.)(instagram\.com|tiktok\.com|youtube\.com|youtu\.be|facebook\.com|fb\.watch)$/i;
 
 async function sendConfirmation(email, token) {
