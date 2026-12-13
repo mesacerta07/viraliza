@@ -2,9 +2,11 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 
-if (process.platform !== 'linux') process.exit(0);
+const assets = { linux: 'yt-dlp_linux', win32: 'yt-dlp.exe', darwin: 'yt-dlp_macos' };
+const asset = assets[process.platform];
+if (!asset) process.exit(0);
 
-const target = path.join(__dirname, '..', 'vendor', 'yt-dlp');
+const target = path.join(__dirname, '..', 'vendor', process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp');
 fs.mkdirSync(path.dirname(target), { recursive: true });
 
 function download(url, redirects = 0) {
@@ -24,4 +26,4 @@ function download(url, redirects = 0) {
   });
 }
 
-download('https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux');
+download('https://github.com/yt-dlp/yt-dlp/releases/latest/download/' + asset);
